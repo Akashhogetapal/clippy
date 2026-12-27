@@ -2,6 +2,16 @@
 
 A lightweight, cross-platform **9-slot clipboard manager** for **macOS** and **Windows**.
 
+<p align="center">
+  <a href="https://github.com/Akashhogetapal/clippy/releases/latest">
+    <img src="https://img.shields.io/badge/Download_Clippy-Latest_Release-4F86F7?style=for-the-badge&labelColor=2C4FD8&logo=github&logoColor=white" alt="Download Clippy — Latest Release" height="44">
+  </a>
+</p>
+
+<p align="center">
+  <sub>macOS (Apple Silicon &amp; Intel) · Windows 64-bit</sub>
+</p>
+
 Instead of only holding one copied item at a time, Clippy gives you **9 numbered slots (`1`–`9`)** you can copy into and paste from instantly — while keeping your normal copy/paste untouched.
 
 ---
