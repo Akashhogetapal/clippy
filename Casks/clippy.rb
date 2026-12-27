@@ -1,10 +1,10 @@
-# Homebrew Cask template — copy this into a `homebrew-tap` repo at `Casks/clippy.rb`
-# after publishing a GitHub Release tag (e.g. v1.0.1) and replacing the sha256
-# placeholders with the output of `shasum -a 256 Clippy-macOS-*.dmg`.
+# Homebrew Cask template — copy this into a `homebrew-tap` repo at `Casks/clippy.rb`.
+# sha256 values match the Clippy-macOS-*.dmg assets published in the v1.0.1 GitHub Release.
+# When bumping the version, update the hashes from `shasum -a 256 Clippy-macOS-*.dmg`.
 cask "clippy" do
   version "1.0.1"
-  sha256 arm:   "REPLACE_WITH_ARM64_DMG_SHA256",
-         intel: "REPLACE_WITH_X86_64_DMG_SHA256"
+  sha256 arm:   "46932f2a5ff80d9d86c0698cabde38ca0148418d04e129be0b0f428295702edd",
+         intel: "df7e8938957e08b2cf87ca2aadb73cb3b235c510a8d66fedf35b0b01c3b9f34e"
 
   on_arm do
     url "https://github.com/Akashhogetapal/clippy/releases/download/v#{version}/Clippy-macOS-arm64.dmg"
