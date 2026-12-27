@@ -17,7 +17,8 @@ Both modes are enabled by default and can be toggled anytime from the Menu Bar (
 
 - **Chord Mode tip:** Keep holding `⌘` (or `Ctrl`) after pressing `C` or `V` — you have **1.2 seconds** to tap `1`–`9`. Normal quick `⌘C` / `⌘V` taps still work instantaneously.
 - **Main clipboard preserved:** After pasting a slot, Clippy automatically restores your regular clipboard (toggleable in the menu).
-- **Rich content (macOS):** Preserves text, images, rich text, and copied files.
+- **Rich content (macOS):** Preserves text, images, rich text, and copied files. Windows slots store plain text (Unicode).
+- **In-memory only:** Slots live only in memory and are cleared when Clippy quits. Nothing you copy is written to disk or sent anywhere.
 
 ---
 
@@ -25,8 +26,16 @@ Both modes are enabled by default and can be toggled anytime from the Menu Bar (
 
 Download the latest installer from the [Releases](https://github.com/Akashhogetapal/clippy/releases/latest) page.
 
-### macOS (`Clippy-macOS.dmg`)
-1. Open **`Clippy-macOS.dmg`** and drag **Clippy** into **Applications**.
+### macOS
+
+Pick the build that matches your Mac:
+
+| Mac | File |
+|---|---|
+| Apple Silicon (`M1`–`M4`, etc.) | **`Clippy-macOS-arm64.dmg`** |
+| Intel | **`Clippy-macOS-x86_64.dmg`** |
+
+1. Open the `.dmg` and drag **Clippy** into **Applications**.
 2. **First launch (unsigned app):**
    - Double-click **Clippy** in Applications → click **Done** on the Apple verification popup.
    - Open **System Settings → Privacy & Security** → scroll down to **Security** → click **Open Anyway**.
@@ -35,9 +44,22 @@ Download the latest installer from the [Releases](https://github.com/Akashhogeta
    - *Tip: When updating to a newer version, remove (`−`) the old Clippy entry in that list and re-add (`+`) the new `/Applications/Clippy.app`.*
 
 ### Windows (`Clippy-Windows.exe`)
+
 1. Download **`Clippy-Windows.exe`** and double-click it.
 2. If Windows SmartScreen appears (unsigned app), click **More info → Run anyway**.
 3. Look for the **Clippy** icon in the Windows system tray (bottom-right).
+
+Clippy is a single portable executable — there is no installer and no background service.
+
+---
+
+## Good to Know
+
+- **macOS permission:** Clippy needs **Accessibility** permission to watch for its shortcuts and to send the synthetic copy/paste keystrokes. If permission is missing, the menu bar shows a **Grant Accessibility Permission…** item, and Clippy picks the permission up automatically once you enable it (no restart needed).
+- **Shortcut conflicts:** Direct Mode chords can overlap with shortcuts in other apps or with `AltGr` on some Windows keyboard layouts. If something misbehaves, toggle Direct Mode off in the menu — Chord Mode alone leaves normal `⌘C`/`⌘V` behaviour intact.
+- **Password fields:** macOS blocks synthetic keystrokes in secure input fields, so paste may do nothing there. This is an OS security feature.
+- **What gets stored:** Text, images, rich text, and file URLs on macOS; plain text on Windows. Slots are only held in memory for the lifetime of the app.
+- **Privacy:** Clippy makes no network requests and has no telemetry. The only file it writes is `~/.clippy/config.json`, which stores the menu toggles (Chord Mode, Direct Mode, Restore Main Clipboard).
 
 ---
 
@@ -46,6 +68,7 @@ Download the latest installer from the [Releases](https://github.com/Akashhogeta
 - **macOS:** Uses CoreGraphics `CGEventTap` (global keyboard hook), AppKit `NSPasteboard` (multi-type clipboard), and a non-activating floating HUD pill (`NSPanel`).
 - **Windows:** Uses Win32 `SetWindowsHookExW`, `SendInput`, and the native Windows Clipboard API via `ctypes`.
 - **Shared Core:** Platform-agnostic 9-slot manager and chord/direct state machine in `clippy/core/`.
+- **Tray UI:** `pystray` menu bar / system tray icon with live slot previews.
 
 ---
 
@@ -66,13 +89,31 @@ python -m unittest discover -s tests -v
 
 ### Build macOS `.app` & `.dmg` Locally
 ```bash
+pip install -r requirements-dev.txt
 chmod +x scripts/build_mac.sh
 ./scripts/build_mac.sh
 ```
+This produces `dist/Clippy.app` and `Clippy-macOS-<arch>.dmg` (e.g. `Clippy-macOS-arm64.dmg`).
 
-### Auto-Build Both macOS `.dmg` & Windows `.exe` via GitHub Actions
-Push a version tag (`v*`) to trigger `.github/workflows/release.yml` and publish both installers to GitHub Releases:
+### Regenerate the App Icon
 ```bash
-git tag v1.0.1
-git push origin v1.0.1
+python scripts/make_icon.py
 ```
+Rebuilds `assets/icon.png`, `assets/Clippy.ico`, and (on macOS) `assets/Clippy.icns` from code.
+
+### Auto-Build & Release via GitHub Actions
+1. Bump `__version__` in [`clippy/__init__.py`](clippy/__init__.py) to match the new tag.
+2. Push the matching version tag. [`.github/workflows/release.yml`](.github/workflows/release.yml) runs the tests, builds
+   **`Clippy-macOS-arm64.dmg`**, **`Clippy-macOS-x86_64.dmg`**, and **`Clippy-Windows.exe`**, and publishes them to
+   GitHub Releases:
+   ```bash
+   git tag v1.0.1
+   git push origin v1.0.1
+   ```
+   The workflow fails fast if the tag does not match `__version__`, so the menu bar version can never drift from the release.
+
+---
+
+## License
+
+[MIT](LICENSE)

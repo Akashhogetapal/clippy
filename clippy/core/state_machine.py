@@ -53,6 +53,7 @@ class ShortcutStateMachine:
         self._copy_armed_until: float = 0.0
         self._paste_pending: bool = False
         self._suppress_v_repeats: bool = False
+        self._suppress_digit_repeats_for: Optional[str] = None
         self._paste_timer: Optional[threading.Timer] = None
 
     def _cancel_paste_timer_locked(self) -> None:
@@ -87,6 +88,7 @@ class ShortcutStateMachine:
             if not event.primary:
                 self._copy_armed_until = 0.0
                 self._suppress_v_repeats = False
+                self._suppress_digit_repeats_for = None
                 if self._paste_pending:
                     self._cancel_paste_timer_locked()
                     self._spawn(self._on_emit_normal_paste)
@@ -95,23 +97,33 @@ class ShortcutStateMachine:
             if event.kind == "key_up":
                 if event.key == "v":
                     self._suppress_v_repeats = False
+                if event.key is not None and event.key == self._suppress_digit_repeats_for:
+                    self._suppress_digit_repeats_for = None
                 return False
 
             if event.kind != "key_down":
                 return False
 
+            # Auto-repeat of a digit that was already consumed as a Clippy shortcut:
+            # keep swallowing it until the user lets go of the key.
+            if event.is_repeat and event.key is not None and event.key == self._suppress_digit_repeats_for:
+                return True
+
             # 2. Direct Mode (zero-delay modifier + digit shortcuts)
             if self.config.direct_mode and event.key in DIGIT_KEYS:
                 slot = int(event.key)
-                if event.primary and event.secondary and not event.alt:
+                is_direct_copy = event.primary and event.secondary and not event.alt
+                is_direct_paste = event.primary and event.alt and not event.secondary
+                if is_direct_copy or is_direct_paste:
+                    if event.is_repeat:
+                        return True
                     self._copy_armed_until = 0.0
                     self._cancel_paste_timer_locked()
-                    self._spawn(self._on_copy_to_slot, slot, False)
-                    return True
-                if event.primary and event.alt and not event.secondary:
-                    self._copy_armed_until = 0.0
-                    self._cancel_paste_timer_locked()
-                    self._spawn(self._on_paste_from_slot, slot)
+                    self._suppress_digit_repeats_for = event.key
+                    if is_direct_copy:
+                        self._spawn(self._on_copy_to_slot, slot, False)
+                    else:
+                        self._spawn(self._on_paste_from_slot, slot)
                     return True
 
             # 3. Chord Mode (Primary + C/V + 1..9)
@@ -122,7 +134,10 @@ class ShortcutStateMachine:
 
             # 3a. Primary + C pressed -> let normal copy pass through, arm copy slot window
             if pure_primary and event.key == "c":
-                self._cancel_paste_timer_locked()
+                if self._paste_pending:
+                    # Cmd/Ctrl+V was still waiting for a digit; don't lose the paste.
+                    self._cancel_paste_timer_locked()
+                    self._spawn(self._on_emit_normal_paste)
                 self._copy_armed_until = now + (self.config.chord_window_ms / 1000.0)
                 return False
 
@@ -149,14 +164,18 @@ class ShortcutStateMachine:
                 if self._paste_pending:
                     self._cancel_paste_timer_locked()
                     self._suppress_v_repeats = True
+                    self._suppress_digit_repeats_for = event.key
                     self._spawn(self._on_paste_from_slot, slot)
                     return True
                 if now <= self._copy_armed_until:
                     self._copy_armed_until = 0.0
+                    self._suppress_digit_repeats_for = event.key
                     self._spawn(self._on_copy_to_slot, slot, True)
                     return True
 
-            # 3d. Any other key pressed while paste is pending -> flush normal paste first
+            # 3d. Any other key pressed: flush a pending paste first and cancel any
+            #     armed copy chord so a stale Cmd/Ctrl+C never lingers.
+            self._copy_armed_until = 0.0
             if self._paste_pending:
                 self._cancel_paste_timer_locked()
                 self._spawn(self._on_emit_normal_paste)

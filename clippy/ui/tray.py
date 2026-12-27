@@ -183,7 +183,37 @@ class ClippyTrayApp:
     def run(self, on_ready: Callable[[], None] | None = None) -> None:
         def _setup(icon) -> None:
             icon.visible = True
+            if sys.platform == "darwin":
+                _use_darwin_template_image(icon)
             if on_ready is not None:
                 on_ready()
 
         self._icon.run(setup=_setup)
+
+
+def _use_darwin_template_image(icon) -> None:
+    """Let macOS tint the menu bar icon for light and dark menu bars.
+
+    pystray does not mark its generated NSImage as a template image, so the
+    icon is rendered as-is. Without this, the white icon is hard to see on a
+    light menu bar.
+    """
+    try:
+        from PyObjCTools import AppHelper
+    except Exception:
+        return
+
+    def _apply() -> None:
+        try:
+            image = getattr(icon, "_icon_image", None)
+            if image is None:
+                return
+            image.setTemplate_(True)
+            icon._status_item.button().setImage_(image)
+        except Exception:
+            pass
+
+    try:
+        AppHelper.callAfter(_apply)
+    except Exception:
+        pass

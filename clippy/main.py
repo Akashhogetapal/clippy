@@ -4,21 +4,30 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import Any, Optional
 
 from clippy.core.config import ClippyConfig
 from clippy.core.slots import SlotManager
 from clippy.core.state_machine import ShortcutStateMachine
-from clippy.platform import get_platform_backend
-from clippy.ui.tray import ClippyTrayApp
+from clippy.platform import PlatformBackend, get_platform_backend
 
 
 class ClippyController:
     """Coordinates clipboard operations between the state machine and OS backend."""
 
-    def __init__(self) -> None:
-        self.config = ClippyConfig.load()
+    COPY_WAIT_S = 0.35      # Max time to wait for the active app to finish copying
+    PASTE_SETTLE_S = 0.025  # Short delay between writing the clipboard and pasting
+    RESTORE_DELAY_S = 0.35  # Delay before restoring the main clipboard after a paste
+
+    def __init__(
+        self,
+        config: Optional[ClippyConfig] = None,
+        backend: Optional[PlatformBackend] = None,
+        tray: Optional[Any] = None,
+    ) -> None:
+        self.config = config if config is not None else ClippyConfig.load()
         self.slots = SlotManager()
-        self.backend = get_platform_backend()
+        self.backend = backend if backend is not None else get_platform_backend()
         self._clipboard_lock = threading.Lock()
         self.state_machine = ShortcutStateMachine(
             config=self.config,
@@ -26,27 +35,37 @@ class ClippyController:
             on_paste_from_slot=self.paste_from_slot,
             on_emit_normal_paste=self.backend.synthesize_paste,
         )
-        self.tray = ClippyTrayApp(
-            backend=self.backend,
-            slots=self.slots,
-            config=self.config,
-            on_copy_slot_to_main=self.copy_slot_to_main,
-            on_quit=self.stop,
-        )
+        if tray is None:
+            # Imported lazily so the core/controller can be used without a GUI backend.
+            from clippy.ui.tray import ClippyTrayApp
+
+            tray = ClippyTrayApp(
+                backend=self.backend,
+                slots=self.slots,
+                config=self.config,
+                on_copy_slot_to_main=self.copy_slot_to_main,
+                on_quit=self.stop,
+            )
+        self.tray = tray
 
     def copy_to_slot(self, slot: int, already_copied: bool) -> None:
         """Capture the current selection (or newly copied clipboard) into slot 1..9."""
         with self._clipboard_lock:
-            before_seq = self.backend.get_clipboard_sequence()
             if not already_copied:
+                before_seq = self.backend.get_clipboard_sequence()
                 self.backend.synthesize_copy()
 
-            # Wait briefly for the active app to finish writing to the clipboard
-            deadline = time.monotonic() + 0.30
-            while time.monotonic() < deadline:
-                if self.backend.get_clipboard_sequence() != before_seq:
-                    break
-                time.sleep(0.015)
+                # Wait briefly for the active app to finish writing to the clipboard.
+                deadline = time.monotonic() + self.COPY_WAIT_S
+                changed = False
+                while time.monotonic() < deadline:
+                    if self.backend.get_clipboard_sequence() != before_seq:
+                        changed = True
+                        break
+                    time.sleep(0.015)
+                if not changed:
+                    self.backend.show_toast(f"Slot {slot}", "Nothing copied")
+                    return
 
             item = self.backend.snapshot_clipboard()
             if item is None:
@@ -70,13 +89,17 @@ class ClippyController:
                 else None
             )
             self.backend.write_clipboard(item)
-            time.sleep(0.025)
+            slot_seq = self.backend.get_clipboard_sequence()
+            time.sleep(self.PASTE_SETTLE_S)
             self.backend.synthesize_paste()
             self.backend.show_toast(f"Pasted ← Slot {slot}", item.preview)
 
             if saved_main is not None:
-                time.sleep(0.18)
-                self.backend.write_clipboard(saved_main)
+                time.sleep(self.RESTORE_DELAY_S)
+                # Only restore if the slot content is still on the clipboard, so we
+                # never overwrite something the user copied in the meantime.
+                if self.backend.get_clipboard_sequence() == slot_seq:
+                    self.backend.write_clipboard(saved_main)
 
     def copy_slot_to_main(self, slot: int) -> None:
         """Place a slot's contents into the main system clipboard (from tray menu)."""

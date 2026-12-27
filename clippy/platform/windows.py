@@ -62,6 +62,8 @@ WIN_VK_MAP: dict[int, str] = {
 }
 
 ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+# LONG_PTR / LRESULT (pointer-sized signed integer)
+LRESULT = ctypes.c_ssize_t
 
 
 class KBDLLHOOKSTRUCT(ctypes.Structure):
@@ -69,6 +71,17 @@ class KBDLLHOOKSTRUCT(ctypes.Structure):
         ("vkCode", wintypes.DWORD),
         ("scanCode", wintypes.DWORD),
         ("flags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", ULONG_PTR),
+    ]
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
         ("time", wintypes.DWORD),
         ("dwExtraInfo", ULONG_PTR),
     ]
@@ -84,8 +97,23 @@ class KEYBDINPUT(ctypes.Structure):
     ]
 
 
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
+    ]
+
+
 class _INPUT_UNION(ctypes.Union):
-    _fields_ = [("ki", KEYBDINPUT)]
+    # MOUSEINPUT must be present so INPUT keeps the same size as the Win32
+    # definition (40 bytes on 64-bit, 28 bytes on 32-bit). SendInput rejects
+    # the call if cbSize does not match sizeof(INPUT).
+    _fields_ = [
+        ("mi", MOUSEINPUT),
+        ("ki", KEYBDINPUT),
+        ("hi", HARDWAREINPUT),
+    ]
 
 
 class INPUT(ctypes.Structure):
@@ -95,7 +123,7 @@ class INPUT(ctypes.Structure):
     ]
 
 
-HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_longlong, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
 
 class WindowsBackend(PlatformBackend):
@@ -111,6 +139,8 @@ class WindowsBackend(PlatformBackend):
         self._thread_id: Optional[int] = None
 
     def _configure_ctypes(self) -> None:
+        # Explicit signatures are required on 64-bit Python: without them ctypes
+        # truncates Python ints (handles, pointers) to 32-bit C ints.
         self._user32.SetWindowsHookExW.argtypes = [
             ctypes.c_int,
             HOOKPROC,
@@ -124,13 +154,58 @@ class WindowsBackend(PlatformBackend):
             wintypes.WPARAM,
             wintypes.LPARAM,
         ]
-        self._user32.CallNextHookEx.restype = ctypes.c_longlong
+        self._user32.CallNextHookEx.restype = LRESULT
+        self._user32.UnhookWindowsHookEx.argtypes = [wintypes.HHOOK]
+        self._user32.UnhookWindowsHookEx.restype = wintypes.BOOL
+        self._user32.GetMessageW.argtypes = [
+            ctypes.POINTER(wintypes.MSG),
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.UINT,
+        ]
+        self._user32.GetMessageW.restype = wintypes.BOOL
+        self._user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        self._user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+        self._user32.PostThreadMessageW.argtypes = [
+            wintypes.DWORD,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        self._user32.PostThreadMessageW.restype = wintypes.BOOL
+
+        self._user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        self._user32.GetAsyncKeyState.restype = ctypes.c_short
+        self._user32.SendInput.argtypes = [
+            wintypes.UINT,
+            ctypes.POINTER(INPUT),
+            ctypes.c_int,
+        ]
+        self._user32.SendInput.restype = wintypes.UINT
+
+        self._user32.OpenClipboard.argtypes = [wintypes.HWND]
+        self._user32.OpenClipboard.restype = wintypes.BOOL
+        self._user32.CloseClipboard.argtypes = []
+        self._user32.CloseClipboard.restype = wintypes.BOOL
+        self._user32.EmptyClipboard.argtypes = []
+        self._user32.EmptyClipboard.restype = wintypes.BOOL
+        self._user32.GetClipboardData.argtypes = [wintypes.UINT]
         self._user32.GetClipboardData.restype = wintypes.HANDLE
+        self._user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        self._user32.SetClipboardData.restype = wintypes.HANDLE
+        self._user32.GetClipboardSequenceNumber.argtypes = []
+        self._user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
+
+        self._kernel32.GetCurrentThreadId.argtypes = []
+        self._kernel32.GetCurrentThreadId.restype = wintypes.DWORD
         self._kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
         self._kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
         self._kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
         self._kernel32.GlobalLock.restype = ctypes.c_void_p
         self._kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+        self._kernel32.GlobalUnlock.restype = wintypes.BOOL
+        self._kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+        self._kernel32.GlobalFree.restype = wintypes.HGLOBAL
 
     @property
     def os_name(self) -> str:
@@ -247,14 +322,20 @@ class WindowsBackend(PlatformBackend):
         for _ in range(5):
             if self._user32.OpenClipboard(None):
                 try:
-                    self._user32.EmptyClipboard()
+                    if not self._user32.EmptyClipboard():
+                        return
                     h_mem = self._kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
                     if not h_mem:
                         return
                     ptr = self._kernel32.GlobalLock(h_mem)
+                    if not ptr:
+                        self._kernel32.GlobalFree(h_mem)
+                        return
                     ctypes.memmove(ptr, encoded, len(encoded))
                     self._kernel32.GlobalUnlock(h_mem)
-                    self._user32.SetClipboardData(CF_UNICODETEXT, h_mem)
+                    # On success the system owns h_mem; on failure we must free it.
+                    if not self._user32.SetClipboardData(CF_UNICODETEXT, h_mem):
+                        self._kernel32.GlobalFree(h_mem)
                     return
                 finally:
                     self._user32.CloseClipboard()
