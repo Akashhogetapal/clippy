@@ -62,15 +62,16 @@ rm -rf "$STAGING"
 mkdir -p "$STAGING"
 cp -R "dist/Clippy.app" "$STAGING/"
 ln -s /Applications "$STAGING/Applications"
+rm -f "$DMG_NAME"
 
-if diskutil image create from --help >/dev/null 2>&1; then
-  # Newer macOS (26+) replaces hdiutil with `diskutil image create`.
-  diskutil image create from \
-    --format UDZO \
-    --volumeName "Clippy" \
-    "$STAGING" \
-    "$DMG_NAME"
-else
+# Newer macOS (26+) replaces hdiutil with `diskutil image create`. Probe by
+# actually running it: `--help` exits 0 even on releases that lack the verb.
+if ! diskutil image create from \
+  --format UDZO \
+  --volumeName "Clippy" \
+  "$STAGING" \
+  "$DMG_NAME" >/dev/null 2>&1; then
+  rm -f "$DMG_NAME"
   hdiutil create \
     -volname "Clippy" \
     -srcfolder "$STAGING" \
