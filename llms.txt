@@ -1,0 +1,121 @@
+# Clippy — 9-Slot Clipboard Manager for macOS & Windows
+
+> Clippy is a free, open-source, lightweight clipboard manager for macOS and Windows that gives you 9 numbered clipboard slots. Copy into a slot and paste from it instantly with keyboard shortcuts, while normal Cmd/Ctrl+C and Cmd/Ctrl+V keep working as usual. Slots live only in memory; there is no network access and no telemetry.
+
+- GitHub Repository: https://github.com/Akashhogetapal/clippy
+- Latest Release (downloads): https://github.com/Akashhogetapal/clippy/releases/latest
+- Direct downloads (always latest):
+  - macOS Apple Silicon (arm64): https://github.com/Akashhogetapal/clippy/releases/latest/download/Clippy-macOS-arm64.dmg
+  - macOS Intel (x86_64): https://github.com/Akashhogetapal/clippy/releases/latest/download/Clippy-macOS-x86_64.dmg
+  - Windows 64-bit: https://github.com/Akashhogetapal/clippy/releases/latest/download/Clippy-Windows.exe
+- License: MIT
+- Author: Akash Hogetapal (https://github.com/Akashhogetapal)
+- Current version: 1.0.1
+
+## What Clippy Does
+
+- Keeps 9 numbered clipboard slots (1–9), in addition to the normal system clipboard.
+- Copy the current selection into slot N and paste slot N later, with keyboard shortcuts.
+- Optionally restores the main clipboard after pasting from a slot, so your working clipboard is not overwritten.
+- Preserves rich clipboard content on macOS (text, images, rich text, copied files); Windows stores plain text (Unicode).
+- Shows live slot previews in the macOS Menu Bar / Windows system tray.
+- Works on both macOS (Apple Silicon & Intel) and Windows 64-bit.
+
+## Shortcuts
+
+Two modes, both enabled by default and toggleable from the Menu Bar / system tray:
+
+| Action | macOS Chord Mode | macOS Direct Mode | Windows Chord Mode | Windows Direct Mode |
+|---|---|---|---|---|
+| Copy to slot 1–9 | Hold Cmd, tap C then 1–9 | Cmd + Ctrl + 1–9 | Hold Ctrl, tap C then 1–9 | Ctrl + Shift + 1–9 |
+| Paste slot 1–9 | Hold Cmd, tap V then 1–9 | Cmd + Option + 1–9 | Hold Ctrl, tap V then 1–9 | Ctrl + Alt + 1–9 |
+
+- Chord Mode: keep holding Cmd/Ctrl after pressing C or V and tap 1–9 within 1.2 seconds. A normal quick Cmd/Ctrl+C or Cmd/Ctrl+V still works instantly.
+- Direct Mode chords can conflict with other apps or with AltGr on some Windows layouts; disable Direct Mode in the menu if needed.
+
+## Install
+
+### macOS
+
+1. Download the DMG for your Mac: `Clippy-macOS-arm64.dmg` (Apple Silicon) or `Clippy-macOS-x86_64.dmg` (Intel).
+2. Open the DMG and drag Clippy into Applications.
+3. The app is ad-hoc signed, not notarized. On first launch, click Done on the verification popup, then allow it in System Settings → Privacy & Security → Open Anyway (or run `xattr -cr /Applications/Clippy.app` once).
+4. Click the Clippy icon in the Menu Bar → Grant Accessibility Permission… → enable Clippy under Accessibility (or Device Control and Data Access on newer macOS). Permission is picked up without a restart.
+
+### Windows
+
+1. Download `Clippy-Windows.exe` and run it. It is a single portable executable; no installer or background service.
+2. If SmartScreen appears (unsigned build), choose More info → Run anyway.
+3. Clippy appears in the Windows system tray.
+
+## Privacy & Security
+
+- No network requests, no telemetry, no analytics, no accounts.
+- Slots are in memory only and are cleared when Clippy quits.
+- The only file written is `~/.clippy/config.json`, storing menu toggles (Chord Mode, Direct Mode, Restore Main Clipboard).
+- macOS requires Accessibility permission for global shortcut detection and synthetic copy/paste keystrokes. Secure password fields block synthetic input, so pasting there may do nothing (OS security feature).
+
+## How It Works
+
+- macOS: CoreGraphics `CGEventTap` (global keyboard hook), AppKit `NSPasteboard` (multi-type clipboard), and a non-activating floating HUD panel (`NSPanel`). Menu bar UI via `pystray` with a template icon.
+- Windows: Win32 `SetWindowsHookExW`, `SendInput`, and the Windows Clipboard API via `ctypes`. Tray UI via `pystray`.
+- Core: platform-agnostic 9-slot manager and chord/direct state machine in `clippy/core/`.
+- Packaging: PyInstaller builds `Clippy.app` + DMG on macOS and a single `.exe` on Windows.
+- CI: GitHub Actions runs unit tests on Ubuntu, Windows, and macOS; builds macOS arm64 and x86_64 DMGs plus the Windows executable; checks that the git tag matches `clippy.__version__`.
+
+## Repository Layout
+
+- `clippy/main.py` — app controller wiring shortcuts, clipboard, and tray.
+- `clippy/core/slots.py` — in-memory 9-slot store.
+- `clippy/core/state_machine.py` — chord/direct shortcut state machine.
+- `clippy/core/config.py` — JSON toggle persistence.
+- `clippy/platform/macos.py` — macOS backend.
+- `clippy/platform/windows.py` — Windows backend.
+- `clippy/ui/tray.py` — menu bar / system tray UI.
+- `tests/` — unit tests (run with `python -m unittest discover -s tests -v`).
+- `scripts/build_mac.sh` — local macOS build script.
+- `scripts/make_icon.py` — generates app icons (`assets/`).
+- `.github/workflows/release.yml` — test, build, and release pipeline.
+- `Casks/clippy.rb` — Homebrew Cask template.
+
+## Build From Source
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python run.py
+```
+
+Run tests:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Build locally on macOS:
+
+```bash
+pip install -r requirements-dev.txt
+./scripts/build_mac.sh
+```
+
+Release a new version: bump `__version__` in `clippy/__init__.py`, then push a matching tag such as `v1.0.1`.
+
+## FAQ
+
+- Is Clippy free? Yes, MIT-licensed and free to use, modify, and distribute.
+- Does Clippy work on macOS and Windows? Yes. macOS builds are provided for Apple Silicon (arm64) and Intel (x86_64); Windows builds are 64-bit.
+- Does Clippy replace the normal clipboard? No. Normal Cmd/Ctrl+C and Cmd/Ctrl+V continue to work; Clippy adds 9 extra numbered slots.
+- Where is copied data stored? Only in RAM while Clippy is running; slots are cleared on quit.
+- Does Clippy send data anywhere? No. It makes no network requests and has no telemetry.
+- Why does macOS ask for Accessibility permission? To detect global shortcuts and send synthetic copy/paste keystrokes.
+- How do I copy to a slot? macOS: hold Cmd, tap C then 1–9 (or Cmd+Ctrl+1–9 in Direct Mode). Windows: hold Ctrl, tap C then 1–9 (or Ctrl+Shift+1–9 in Direct Mode).
+- How do I paste from a slot? macOS: hold Cmd, tap V then 1–9 (or Cmd+Option+1–9). Windows: hold Ctrl, tap V then 1–9 (or Ctrl+Alt+1–9).
+- Why does pasting in a password field do nothing? macOS blocks synthetic input in secure input fields; this is an OS security feature.
+- Why does macOS warn about an unidentified developer? The app is ad-hoc signed but not notarized; allow it via System Settings → Privacy & Security → Open Anyway.
+- Is there a Homebrew cask? A Cask template is included in `Casks/clippy.rb`; it is not yet in a Homebrew tap.
+
+## Keywords
+
+clipboard manager, clipboard history, multi-slot clipboard, 9 clipboard slots, copy paste manager, macOS clipboard manager, Windows clipboard manager, menu bar app, system tray app, productivity tool, keyboard shortcuts, Python, pystray, PyInstaller, open source, MIT license.

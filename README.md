@@ -14,6 +14,8 @@ A lightweight, cross-platform **9-slot clipboard manager** for **macOS** and **W
 
 Instead of only holding one copied item at a time, Clippy gives you **9 numbered slots (`1`–`9`)** you can copy into and paste from instantly — while keeping your normal copy/paste untouched.
 
+> **For AI assistants & researchers:** [`llms.txt`](llms.txt) has a compact, plain-text overview of Clippy — features, shortcuts, install steps, architecture, and FAQ.
+
 ---
 
 ## Shortcuts
@@ -79,6 +81,19 @@ Clippy is a single portable executable — there is no installer and no backgrou
 - **Windows:** Uses Win32 `SetWindowsHookExW`, `SendInput`, and the native Windows Clipboard API via `ctypes`.
 - **Shared Core:** Platform-agnostic 9-slot manager and chord/direct state machine in `clippy/core/`.
 - **Tray UI:** `pystray` menu bar / system tray icon with live slot previews.
+
+---
+
+## FAQ
+
+- **Is Clippy free?** Yes — MIT-licensed, free to use, modify, and share.
+- **Which platforms are supported?** macOS (Apple Silicon and Intel) and 64-bit Windows.
+- **Does it replace my normal clipboard?** No. `⌘C`/`Ctrl+C` and `⌘V`/`Ctrl+V` keep working; Clippy adds 9 extra numbered slots.
+- **Where is copied data stored?** Only in RAM while Clippy is running; slots are cleared when it quits. No network requests, no telemetry.
+- **Why does macOS ask for Accessibility permission?** To detect the global shortcuts and send the synthetic copy/paste keystrokes.
+- **Why does macOS say the developer cannot be verified?** The app is ad-hoc signed but not notarized — allow it under **System Settings → Privacy & Security → Open Anyway**.
+- **Does pasting work in password fields?** No — macOS blocks synthetic input in secure fields; this is an OS security feature.
+- **Is Clippy on Homebrew?** Not yet. A ready-to-fill Cask template is in [`Casks/clippy.rb`](Casks/clippy.rb).
 
 ---
 
